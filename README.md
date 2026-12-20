@@ -11,8 +11,10 @@ static binary, `scratch` Docker image (~8 MB).
 
 - `GET /api/state`: reads `/api/states` from HA and returns each configured window's
   position (mean of its blinds, 0 = closed, 100 = open).
-- `POST /api/windows/{id}/{open|close|stop}`: calls `cover.open_cover` / `close_cover` /
-  `stop_cover` on that window's blinds. Nothing else in HA is reachable through it.
+- `POST /api/windows/{id}/{open|close|stop|favorite}`: calls `cover.open_cover` /
+  `close_cover` / `stop_cover` on that window's blinds (or the shade calls below), or its
+  favorite. `POST /api/windows/{id}/sections/{i}/{open|close|stop}` does the same for one
+  blind or rail. Nothing else in HA is reachable through it.
 - The HA token stays on the server. Use a dedicated **non-admin, local-only** HA user.
 
 The motion_blinds integration only reports a moving blind's position about every 10 s and
@@ -46,6 +48,25 @@ Each house lists its windows in a `windows.json`, in screen order, and points
 | `door` | a sliding door: `"left"` or `"right"`, the handle's side (that panel slides). Always 2 panes |
 | `grid` | bars in each pane's glass, `[columns, rows]`. Default `[1, 1]`, plain |
 | `sections` | optional names for each blind (default Left/Right, or 1, 2, 3…). A window with several blinds can be controlled blind by blind by tapping its picture |
+| `favorite` | optional third button: a `button.*` to press or `scene.*` to turn on, e.g. a Motion shade's “go to favorite position” |
+| `tdbu` | a top-down/bottom-up shade, in place of `entities` (see below) |
+
+### Top-down/bottom-up shades
+
+One fabric between two motorized rails. The motion_blinds integration makes three covers
+for it; list them all:
+
+```json
+{ "id": "guest", "room": "Guest Bedroom", "name": "Window", "secs": 30,
+  "tdbu": { "top": "cover.shade_top", "bottom": "cover.shade_bottom", "both": "cover.shade" },
+  "favorite": "button.shade_go_to_favorite_position" }
+```
+
+Open (all fabric up at the head) and Close (head to sill) are each one
+`motion_blinds.set_absolute_position` call on the Combined cover, which sets both rails at
+once. Tapping the picture gives Up/Down for each edge (`open_cover`/`close_cover` on that
+rail's cover). The rails are read from each cover's `absolute_position` attribute, since
+their `current_position` is relative to the other rail.
 
 ## Run
 

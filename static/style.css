@@ -60,3 +60,7 @@ svg .outline{fill:none;stroke:var(--ink);stroke-width:1.5}svg .stile{fill:var(--
 .sctl button.stop{border-color:var(--stop)}
 .narrow .sctl .t{display:none}
 button.link{min-height:44px;font-size:16px;border:none;background:transparent;color:var(--muted);text-decoration:underline;align-self:center}
+
+/* the Favorite button under Open/Close */
+.ctl{display:flex;flex-direction:column;gap:10px}
+button.alt{min-height:54px;font-size:18px;border-color:var(--line);width:100%}

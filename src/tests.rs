@@ -36,16 +36,20 @@ async fn fake_ha() -> (String, Calls) {
                     s("cover.media_d1a", "closed", Some(0)),
                     s("cover.media_d1b", "unavailable", None),
                     s("cover.media_w1", "open", Some(100)),
+                    // a top-down/bottom-up shade with its top rail 20% down and bottom rail 70% down
+                    json!({"entity_id": "cover.g_top", "state": "open", "attributes": {"current_position": 71, "absolute_position": 80}}),
+                    json!({"entity_id": "cover.g_bottom", "state": "open", "attributes": {"current_position": 38, "absolute_position": 30}}),
                     s("light.kitchen", "on", None)
                 ]))
             }),
         )
         .route(
-            "/api/services/cover/{svc}",
-            post(move |Path(svc): Path<String>, Json(body): Json<Value>| {
+            "/api/services/{domain}/{svc}",
+            post(move |Path((domain, svc)): Path<(String, String)>, Json(body): Json<Value>| {
                 let c = c.clone();
                 async move {
-                    c.lock().unwrap().push((svc, body));
+                    let name = if domain == "cover" { svc } else { format!("{domain}/{svc}") };
+                    c.lock().unwrap().push((name, body));
                     Json(json!([]))
                 }
             }),
@@ -57,11 +61,21 @@ async fn fake_ha() -> (String, Calls) {
 }
 
 fn app(ha_url: Option<String>) -> Router {
+    app_with(ha_url, config::EXAMPLE)
+}
+
+const SHADE: &str = r#"{"windows":[
+    {"id":"guest","room":"Guest Bedroom","name":"Window","secs":30,
+     "tdbu":{"top":"cover.g_top","bottom":"cover.g_bottom","both":"cover.g"},
+     "favorite":"button.g_go_to_favorite_position"},
+    {"id":"den","room":"Den","name":"Window","secs":30,"entities":["cover.media_w1"],"favorite":"scene.den_half"}]}"#;
+
+fn app_with(ha_url: Option<String>, windows: &str) -> Router {
     build_router(AppState {
         cfg: Arc::new(Config {
             ha_url,
             ha_token: Some("t".into()),
-            windows: config::parse(config::EXAMPLE).unwrap(),
+            windows: config::parse(windows).unwrap(),
         }),
         client: reqwest::Client::new(),
     })
@@ -162,4 +176,44 @@ fn summarize_needs_every_blind_for_available() {
     let w = &config::parse(config::EXAMPLE).unwrap()[0];
     let none: HashMap<String, Value> = HashMap::new();
     assert_eq!(summarize(w, &none), (None, false));
+}
+
+#[tokio::test]
+async fn shade_reads_rails_from_absolute_position() {
+    let (url, _) = fake_ha().await;
+    let (_, body) = send(app_with(Some(url), SHADE), "GET", "/api/state").await;
+    let g = &body["windows"][0];
+    assert_eq!(g["tdbu"], true);
+    assert_eq!(g["favorite"], true);
+    assert_eq!(g["sections"], json!([{"name": "Top edge", "position": 20}, {"name": "Bottom edge", "position": 70}]));
+    assert_eq!(g["position"], 50); // half the window is clear
+    assert_eq!(g["available"], true);
+    assert_eq!(body["windows"][1]["tdbu"], false);
+}
+
+#[tokio::test]
+async fn shade_open_and_close_set_both_rails_in_one_call() {
+    let (url, calls) = fake_ha().await;
+    let a = app_with(Some(url), SHADE);
+    for act in ["open", "close", "stop", "favorite"] {
+        assert_eq!(send(a.clone(), "POST", &format!("/api/windows/guest/{act}")).await.0, StatusCode::OK, "{act}");
+    }
+    assert_eq!(send(a.clone(), "POST", "/api/windows/guest/sections/1/close").await.0, StatusCode::OK);
+    assert_eq!(send(a.clone(), "POST", "/api/windows/guest/sections/2/close").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(a.clone(), "POST", "/api/windows/den/favorite").await.0, StatusCode::OK);
+    assert_eq!(send(a.clone(), "POST", "/api/windows/den/sections/0/favorite").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(app(None), "POST", "/api/windows/living/favorite").await.0, StatusCode::NOT_FOUND);
+    let calls = calls.lock().unwrap();
+    let set = "motion_blinds/set_absolute_position".to_string();
+    assert_eq!(
+        *calls,
+        vec![
+            (set.clone(), json!({"entity_id": "cover.g", "absolute_position": 100, "width": 0})),
+            (set, json!({"entity_id": "cover.g", "absolute_position": 50, "width": 100})),
+            ("stop_cover".to_string(), json!({"entity_id": ["cover.g"]})),
+            ("button/press".to_string(), json!({"entity_id": "button.g_go_to_favorite_position"})),
+            ("close_cover".to_string(), json!({"entity_id": ["cover.g_bottom"]})),
+            ("scene/turn_on".to_string(), json!({"entity_id": "scene.den_half"})),
+        ]
+    );
 }

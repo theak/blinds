@@ -27,10 +27,26 @@ pub struct Window {
     /// Seconds for a full open or close; only used to animate between position reports.
     pub secs: u32,
     /// Covers moved together by the window's main buttons, left to right.
+    #[serde(default)]
     pub entities: Vec<String>,
+    /// A top-down/bottom-up shade instead of `entities`: one fabric between two rails.
+    #[serde(default)]
+    pub tdbu: Option<Tdbu>,
+    /// Optional third button: a `button.*` to press or `scene.*` to turn on.
+    #[serde(default)]
+    pub favorite: Option<String>,
     /// Optional names for each of `entities`, shown when its blinds are controlled one by one.
     #[serde(default)]
     pub sections: Vec<String>,
+}
+
+/// The three covers the motion_blinds integration makes for a top-down/bottom-up shade.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tdbu {
+    pub top: String,
+    pub bottom: String,
+    /// The "Combined" cover: Open and Close set both rails through it in one command.
+    pub both: String,
 }
 
 fn full() -> String {
@@ -38,8 +54,17 @@ fn full() -> String {
 }
 
 impl Window {
+    /// The covers the per-section controls move, in order: the blinds left to right, or a
+    /// top-down/bottom-up shade's top then bottom rail.
+    pub fn section_covers(&self) -> Vec<&String> {
+        match &self.tdbu {
+            Some(t) => vec![&t.top, &t.bottom],
+            None => self.entities.iter().collect(),
+        }
+    }
+
     pub fn pane_count(&self) -> usize {
-        self.panes.map(usize::from).unwrap_or(if self.door.is_some() { 2 } else { self.entities.len() })
+        self.panes.map(usize::from).unwrap_or(if self.door.is_some() { 2 } else { self.entities.len().max(1) })
     }
 
     /// What the page needs to draw the window.
@@ -53,6 +78,7 @@ impl Window {
     /// Section names: as configured, else Left/Right for two blinds, else 1, 2, 3…
     pub fn section_labels(&self) -> Vec<String> {
         match self.entities.len() {
+            _ if self.tdbu.is_some() => vec!["Top edge".into(), "Bottom edge".into()],
             _ if !self.sections.is_empty() => self.sections.clone(),
             2 => vec!["Left".into(), "Right".into()],
             n => (1..=n).map(|i| i.to_string()).collect(),
@@ -91,6 +117,31 @@ pub fn parse(text: &str) -> Result<Vec<Window>, String> {
         if w.door.as_deref().is_some_and(|d| d != "left" && d != "right") {
             return Err(format!("window {:?}: door must be \"left\" or \"right\" (handle side)", w.id));
         }
+        let is_cover = |e: &str| e.strip_prefix("cover.").is_some_and(|rest| slug_ok(rest, &['_']));
+        if let Some(t) = &w.tdbu {
+            if !w.entities.is_empty() || !w.sections.is_empty() || w.door.is_some() || w.panes.is_some_and(|p| p != 1) {
+                return Err(format!(
+                    "window {:?}: a tdbu shade takes no entities, sections, door or panes",
+                    w.id
+                ));
+            }
+            for e in [&t.top, &t.bottom, &t.both] {
+                if !is_cover(e) {
+                    return Err(format!("window {:?}: {e:?} is not a cover entity id", w.id));
+                }
+            }
+        }
+        if let Some(f) = &w.favorite {
+            let ok = ["button.", "scene."]
+                .iter()
+                .any(|d| f.strip_prefix(d).is_some_and(|rest| slug_ok(rest, &['_'])));
+            if !ok {
+                return Err(format!("window {:?}: favorite must be a button.* or scene.* id", w.id));
+            }
+        }
+        if w.tdbu.is_some() {
+            continue;
+        }
         let panes = w.pane_count();
         if !(1..=8).contains(&panes) || (w.door.is_some() && panes != 2) {
             return Err(format!("window {:?}: panes must be 1-8 (a door has 2)", w.id));
@@ -118,10 +169,7 @@ pub fn parse(text: &str) -> Result<Vec<Window>, String> {
             return Err(format!("window {:?}: no entities", w.id));
         }
         for e in &w.entities {
-            let ok = e
-                .strip_prefix("cover.")
-                .is_some_and(|rest| slug_ok(rest, &['_']));
-            if !ok {
+            if !is_cover(e) {
                 return Err(format!("window {:?}: {e:?} is not a cover entity id", w.id));
             }
         }
@@ -160,6 +208,17 @@ mod tests {
         assert!(parse(&one(r#","panes":3"#, r#""cover.a","cover.b""#)).is_err());
         assert!(parse(&one(r#","door":"right","panes":3"#, r#""cover.a""#)).is_err());
         assert!(parse(&one(r#","grid":[0,2]"#, r#""cover.a""#)).is_err());
+        assert!(parse(&one(r#","favorite":"button.fav_1""#, r#""cover.a""#)).is_ok());
+        assert!(parse(&one(r#","favorite":"light.lamp""#, r#""cover.a""#)).is_err());
+        let tdbu = |extra: &str| {
+            format!(r#"{{"windows":[{{"id":"g","room":"R","name":"N","secs":30{extra},
+                "tdbu":{{"top":"cover.s_top","bottom":"cover.s_bottom","both":"cover.s"}}}}]}}"#)
+        };
+        let w = parse(&tdbu("")).unwrap();
+        assert_eq!(w[0].section_labels(), ["Top edge", "Bottom edge"]);
+        assert_eq!(w[0].section_covers(), ["cover.s_top", "cover.s_bottom"]);
+        assert!(parse(&tdbu(r#","entities":["cover.x"]"#)).is_err());
+        assert!(parse(&tdbu(r#","door":"left""#)).is_err());
         assert!(parse(r#"{"windows":[]}"#).is_err());
         let dup = r#"{"windows":[
             {"id":"a","room":"R","name":"N","secs":5,"entities":["cover.x"]},

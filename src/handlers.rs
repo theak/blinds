@@ -69,6 +69,17 @@ pub async fn manifest() -> Response {
     ([(header::CONTENT_TYPE, "application/manifest+json")], m.to_string()).into_response()
 }
 
+/// A top-down/bottom-up rail's distance from the head (0 = top, 100 = sill), from the
+/// motion_blinds `absolute_position` attribute. Its `current_position` is relative to the
+/// other rail, so it is not used.
+fn rail_position(states: &HashMap<String, Value>, entity: &str) -> Option<f64> {
+    let s = states.get(entity)?;
+    if matches!(s["state"].as_str(), Some("unavailable" | "unknown") | None) {
+        return None;
+    }
+    Some(100.0 - s["attributes"]["absolute_position"].as_f64()?)
+}
+
 /// One blind's position, if it is reporting one.
 fn blind_position(states: &HashMap<String, Value>, entity: &str) -> Option<f64> {
     let s = states.get(entity)?;
@@ -81,6 +92,13 @@ fn blind_position(states: &HashMap<String, Value>, entity: &str) -> Option<f64> 
 /// One window's position from its blinds' states: the mean of those reporting a position,
 /// rounded; `available` only when every blind reports. Positions are 0 (closed) – 100 (open).
 pub(crate) fn summarize(w: &Window, states: &HashMap<String, Value>) -> (Option<u8>, bool) {
+    if let Some(t) = &w.tdbu {
+        // a shade's "position" is how much of the window is clear: 100 - fabric width
+        return match (rail_position(states, &t.top), rail_position(states, &t.bottom)) {
+            (Some(top), Some(bottom)) => (Some((100.0 - (bottom - top)).round().clamp(0.0, 100.0) as u8), true),
+            _ => (None, false),
+        };
+    }
     let positions: Vec<f64> = w.entities.iter().filter_map(|e| blind_position(states, e)).collect();
     if positions.is_empty() {
         return (None, false);
@@ -93,8 +111,10 @@ fn ha(state: &AppState) -> Option<(&str, &str)> {
     Some((state.cfg.ha_url.as_deref()?, state.cfg.ha_token.as_deref()?))
 }
 
-/// GET /api/state → `{"windows":[{id, room, name, shape, secs, position, available,
-/// sections: [{name, position}]}]}`, sections left to right, one per blind.
+/// GET /api/state → `{"windows":[{id, room, name, shape, secs, tdbu, favorite, position,
+/// available, sections: [{name, position}]}]}`. Sections are the blinds left to right
+/// (position 0 = closed, 100 = open), or for a `tdbu` shade its top then bottom rail
+/// (position = distance from the head, 0 = top, 100 = sill).
 pub async fn api_state(State(state): State<AppState>) -> Response {
     let Some((url, token)) = ha(&state) else {
         return error(StatusCode::BAD_GATEWAY, "Home Assistant is not configured");
@@ -117,17 +137,19 @@ pub async fn api_state(State(state): State<AppState>) -> Response {
         .iter()
         .map(|w| {
             let (position, available) = summarize(w, &states);
+            let read = if w.tdbu.is_some() { rail_position } else { blind_position };
             let sections: Vec<Value> = w
-                .entities
-                .iter()
+                .section_covers()
+                .into_iter()
                 .zip(w.section_labels())
                 .map(|(e, name)| {
-                    let p = blind_position(&states, e).map(|p| p.round().clamp(0.0, 100.0) as u8);
+                    let p = read(&states, e).map(|p| p.round().clamp(0.0, 100.0) as u8);
                     json!({ "name": name, "position": p })
                 })
                 .collect();
             json!({
                 "id": w.id, "room": w.room, "name": w.name, "shape": w.shape(), "secs": w.secs,
+                "tdbu": w.tdbu.is_some(), "favorite": w.favorite.is_some(),
                 "position": position, "available": available, "sections": sections
             })
         })
@@ -135,7 +157,10 @@ pub async fn api_state(State(state): State<AppState>) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "windows": windows }))).into_response()
 }
 
-/// POST /api/windows/{id}/{open|close|stop} → the matching cover service on that window's blinds.
+/// POST /api/windows/{id}/{open|close|stop|favorite} → the matching service on that window's
+/// blinds. A top-down/bottom-up shade opens (both rails to the head) and closes (top rail at
+/// the head, bottom at the sill) with one motion_blinds.set_absolute_position call on its
+/// Combined cover; `favorite` presses the window's favorite button or turns on its scene.
 pub async fn api_action(
     State(state): State<AppState>,
     Path((id, action)): Path<(String, String)>,
@@ -143,7 +168,8 @@ pub async fn api_action(
     command(&state, &id, None, &action).await
 }
 
-/// POST /api/windows/{id}/sections/{index}/{open|close|stop} → the same, on one blind (0 = leftmost).
+/// POST /api/windows/{id}/sections/{index}/{open|close|stop} → the cover service on one blind
+/// (0 = leftmost), or on one rail of a shade (0 = top, 1 = bottom; open = up, close = down).
 pub async fn api_section_action(
     State(state): State<AppState>,
     Path((id, index, action)): Path<(String, String, String)>,
@@ -155,19 +181,33 @@ pub async fn api_section_action(
 }
 
 async fn command(state: &AppState, id: &str, section: Option<usize>, action: &str) -> Response {
-    let service = match action {
-        "open" => "open_cover",
-        "close" => "close_cover",
-        "stop" => "stop_cover",
-        _ => return error(StatusCode::BAD_REQUEST, "Unknown action"),
-    };
+    if !["open", "close", "stop", "favorite"].contains(&action) {
+        return error(StatusCode::BAD_REQUEST, "Unknown action");
+    }
     let Some(window) = state.cfg.windows.iter().find(|w| w.id == id) else {
         return error(StatusCode::NOT_FOUND, "Unknown window");
     };
-    let entities: Vec<&String> = match section {
-        None => window.entities.iter().collect(),
-        Some(i) => match window.entities.get(i) {
-            Some(e) => vec![e],
+    let covers = window.section_covers();
+    // (domain/service, body) for the one HA call this button makes
+    let (service, body) = match (action, section, &window.tdbu, &window.favorite) {
+        ("favorite", None, _, Some(f)) => {
+            let svc = if f.starts_with("scene.") { "scene/turn_on" } else { "button/press" };
+            (svc.to_string(), json!({ "entity_id": f }))
+        }
+        ("favorite", _, _, _) => return error(StatusCode::NOT_FOUND, "No favorite for this window"),
+        ("open" | "close", None, Some(t), _) => {
+            // rails at top t and bottom b = Combined absolute_position 100 - (t+b)/2, width b - t
+            let (pos, width) = if action == "open" { (100, 0) } else { (50, 100) };
+            (
+                "motion_blinds/set_absolute_position".to_string(),
+                json!({ "entity_id": t.both, "absolute_position": pos, "width": width }),
+            )
+        }
+        // only "stop" is left for a shade as a whole
+        (_, None, Some(t), _) => ("cover/stop_cover".to_string(), json!({ "entity_id": [&t.both] })),
+        (_, None, None, _) => (format!("cover/{action}_cover"), json!({ "entity_id": covers })),
+        (_, Some(i), _, _) => match covers.get(i) {
+            Some(e) => (format!("cover/{action}_cover"), json!({ "entity_id": [e] })),
             None => return error(StatusCode::NOT_FOUND, "Unknown section"),
         },
     };
@@ -176,9 +216,9 @@ async fn command(state: &AppState, id: &str, section: Option<usize>, action: &st
     };
     let result = state
         .client
-        .post(format!("{url}/api/services/cover/{service}"))
+        .post(format!("{url}/api/services/{service}"))
         .bearer_auth(token)
-        .json(&json!({ "entity_id": entities }))
+        .json(&body)
         .send()
         .await
         .and_then(|r| r.error_for_status());
