@@ -299,7 +299,7 @@ function refresh(w, force) {
   c.innerHTML = mode === 'stop'
     ? `<button class="stop" data-id="${id}" data-act="stop">Stop</button>`
     : w.favorite
-      ? `<div class="ctl">${pair}<button class="alt" data-id="${id}" data-act="favorite" aria-label="Move ${name} to its favorite position">${STAR}Favorite</button></div>`
+      ? `<div class="ctl">${pair}<button class="alt" data-id="${id}" data-act="favorite" aria-label="Move ${name} to its favorite position">${STAR}Move to favorite</button></div>`
       : pair;
   $('e-' + w.id).hidden = !v.err;
   if (multi(w)) {
