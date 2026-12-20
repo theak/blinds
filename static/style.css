@@ -1,0 +1,62 @@
+@font-face{font-family:'Atkinson Hyperlegible';font-weight:400;font-display:swap;src:url(/static/fonts/atkinson-400.woff2) format('woff2')}
+@font-face{font-family:'Atkinson Hyperlegible';font-weight:700;font-display:swap;src:url(/static/fonts/atkinson-700.woff2) format('woff2')}
+:root{color-scheme:light dark;
+--bg:#F5F2EC;--card:#FFFFFF;--line:#E2DCD1;--ink:#1D232A;--muted:#5B6470;--accent:#1F5F6B;
+--stop:#B4441B;--pri:#1D232A;--pri-ink:#FFFFFF;--glass:#D6E8F3;--muntin:#A7BFCE;--fabric:#8A7B66;
+--rail:#5A4E40;--frame:#FFFFFF;--floor:#C9C1B4}
+@media (prefers-color-scheme: dark){:root{
+--bg:#14181C;--card:#1E242A;--line:#2F373F;--ink:#EEF0F2;--muted:#A9B1BA;--accent:#7CC2CF;
+--stop:#C4532A;--pri:#EEF0F2;--pri-ink:#14181C;--glass:#3B5568;--muntin:#5F7C90;--fabric:#B5A58C;
+--rail:#7E6F59;--frame:#1E242A;--floor:#3A434C}}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 'Atkinson Hyperlegible',system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+main{max-width:480px;margin:0 auto;padding:24px 16px 40px;display:flex;flex-direction:column;gap:22px}
+header{display:flex;flex-direction:column;gap:16px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{border-radius:10px}
+h1{margin:0;font-size:36px;line-height:1.05}
+h2{margin:4px 0 0;font-size:16px;color:var(--muted);font-weight:700}
+h3{margin:0;font-size:22px;line-height:1.2}
+#rooms{display:flex;flex-direction:column;gap:22px}
+section{display:flex;flex-direction:column;gap:12px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pair.to-close{grid-template-columns:76px minmax(0,1fr)}
+.pair.to-open{grid-template-columns:minmax(0,1fr) 76px}
+button{font:inherit;font-weight:700;cursor:pointer;border-radius:14px;min-height:64px;font-size:20px;display:flex;align-items:center;justify-content:center;gap:8px;border:2px solid var(--pri);background:var(--card);color:var(--ink);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button:active{transform:scale(.98)}
+button.pri{background:var(--pri);color:var(--pri-ink)}
+button.mini{border-color:var(--line);color:var(--muted)}
+button.stop{background:var(--stop);border-color:var(--stop);color:#fff;width:100%}
+button.all{min-height:58px;font-size:19px;background:transparent}
+article{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:center;gap:16px}
+.draw{width:146px;height:92px;flex:none;display:flex;align-items:flex-end;justify-content:center}
+.status{margin:4px 0 0;font-size:18px;font-weight:700;color:var(--muted)}
+.status.live{color:var(--accent)}
+.err{margin:0;font-size:16px;font-weight:700;color:var(--stop)}
+.banner{margin:0;background:var(--stop);color:#fff;border-radius:14px;padding:12px 16px;font-weight:700}
+[hidden]{display:none!important}
+svg .floor{fill:var(--floor)}svg .frame{fill:var(--frame);stroke:var(--ink);stroke-width:2}
+svg .ink{fill:var(--ink)}svg .glass{fill:var(--glass)}svg .muntin{fill:var(--muntin)}
+svg .fabric{fill:var(--fabric)}svg .rail{fill:var(--rail)}
+svg .outline{fill:none;stroke:var(--ink);stroke-width:1.5}svg .stile{fill:var(--frame);stroke:var(--ink);stroke-width:1.5}
+@media (prefers-reduced-motion: reduce){button:active{transform:none}}
+/* Picture of a window with several blinds: tap to control each one */
+.drawbtn{all:unset;box-sizing:border-box;position:relative;width:146px;height:92px;flex:none;display:flex;align-items:flex-end;justify-content:center;cursor:pointer;border-radius:12px;-webkit-tap-highlight-color:transparent}
+.drawbtn:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.drawbtn .hint{position:absolute;right:0;top:0;width:22px;height:22px;border-radius:7px;background:var(--bg);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.drawbtn[aria-expanded=true] .hint{background:var(--pri);color:var(--pri-ink)}
+.secs{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:12px}
+.cap{margin:0;font-size:15px;font-weight:700;color:var(--muted)}
+.secgrid{display:grid;gap:8px}
+.sec{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.slabel{font-weight:700;font-size:17px}
+.sstat{font-size:15px;font-weight:700;color:var(--muted);min-height:21px}
+.sstat.live{color:var(--accent)}
+.sctl{display:flex;flex-direction:column;gap:6px;align-self:stretch}
+.sctl button{min-height:48px;font-size:17px;border-color:var(--line);border-radius:12px}
+.sctl button.stop{border-color:var(--stop)}
+.narrow .sctl .t{display:none}
+button.link{min-height:44px;font-size:16px;border:none;background:transparent;color:var(--muted);text-decoration:underline;align-self:center}

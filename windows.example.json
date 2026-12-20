@@ -1,0 +1,16 @@
+{
+  "windows": [
+    { "id": "master", "room": "Master", "name": "Patio Door", "door": "left", "grid": [2, 4], "secs": 30,
+      "entities": ["cover.master_d1"] },
+    { "id": "living", "room": "Living Room", "name": "Living Room", "grid": [2, 4], "secs": 30,
+      "entities": ["cover.living_f1a", "cover.living_f1b", "cover.living_f1c", "cover.living_f1d"],
+      "sections": ["1", "2", "3", "4"] },
+    { "id": "media-patio", "room": "Media Room", "name": "Patio Door", "door": "left", "grid": [2, 4], "secs": 30,
+      "entities": ["cover.media_d1a", "cover.media_d1b"],
+      "sections": ["Left", "Right"] },
+    { "id": "media-window", "room": "Media Room", "name": "Window", "height": "half", "grid": [3, 2], "secs": 15,
+      "entities": ["cover.media_w1"] },
+    { "id": "tv-window", "room": "Media Room", "name": "TV Window", "height": "half", "grid": [3, 2], "secs": 15,
+      "entities": ["cover.media_w2"] }
+  ]
+}
